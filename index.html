@@ -4,7 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>My Open Brain</title>
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#6366f1">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="config.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -13,11 +16,11 @@
       background: #0f0f0f;
       color: #e5e5e5;
       min-height: 100vh;
-      padding: 32px 16px;
+      padding: 32px 16px 64px;
     }
     .container { max-width: 680px; margin: 0 auto; }
 
-    header { margin-bottom: 32px; }
+    header { margin-bottom: 24px; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
     h1 { font-size: 1.5rem; font-weight: 600; color: #fff; }
     .status {
       display: flex; align-items: center; gap: 8px;
@@ -30,6 +33,13 @@
     .dot.connected { background: #22c55e; }
     .dot.error { background: #ef4444; }
 
+    .signout {
+      background: transparent; border: 1px solid #262626; color: #888;
+      padding: 7px 14px; font-size: 0.78rem; border-radius: 8px; cursor: pointer;
+      white-space: nowrap; margin-top: 4px;
+    }
+    .signout:hover { border-color: #3a3a3a; color: #ccc; }
+
     .banner {
       background: #1a0a0a; border: 1px solid #3a1515; border-radius: 10px;
       padding: 16px 18px; margin-bottom: 24px; font-size: 0.875rem;
@@ -40,22 +50,24 @@
       font-size: 0.8rem; font-family: monospace;
     }
 
-    .capture {
+    .card {
       background: #161616; border: 1px solid #222; border-radius: 12px;
-      padding: 20px; margin-bottom: 28px;
+      padding: 20px; margin-bottom: 20px;
     }
-    textarea {
+
+    textarea, input[type=text], input[type=email], input[type=password], input[type=url] {
       width: 100%; background: #0f0f0f; border: 1px solid #252525;
       border-radius: 8px; color: #e5e5e5; font-size: 0.95rem;
-      padding: 12px 14px; resize: vertical; min-height: 96px;
-      font-family: inherit; outline: none; transition: border-color 0.2s;
-      line-height: 1.5;
+      padding: 12px 14px; font-family: inherit; outline: none;
+      transition: border-color 0.2s; line-height: 1.5;
     }
-    textarea:focus { border-color: #6366f1; }
-    textarea::placeholder { color: #383838; }
-    .row {
-      display: flex; align-items: center; gap: 12px; margin-top: 12px;
-    }
+    textarea { resize: vertical; min-height: 96px; }
+    textarea:focus, input:focus { border-color: #6366f1; }
+    textarea::placeholder, input::placeholder { color: #444; }
+
+    .row { display: flex; align-items: center; gap: 12px; margin-top: 12px; flex-wrap: wrap; }
+    .stack { display: flex; flex-direction: column; gap: 10px; }
+
     button {
       background: #6366f1; color: #fff; border: none; border-radius: 8px;
       padding: 9px 22px; font-size: 0.875rem; font-weight: 500;
@@ -63,6 +75,10 @@
     }
     button:hover:not(:disabled) { background: #5254cc; }
     button:disabled { background: #1e1e1e; color: #444; cursor: not-allowed; }
+    button.secondary { background: #1e1e1e; color: #ccc; }
+    button.secondary:hover:not(:disabled) { background: #272727; }
+    button.link { background: none; color: #818cf8; padding: 0; font-weight: 400; text-decoration: underline; }
+
     .hint { font-size: 0.75rem; color: #444; }
     .save-msg { font-size: 0.8rem; min-height: 16px; }
     .save-msg.ok { color: #22c55e; }
@@ -79,37 +95,227 @@
     .thought-text { font-size: 0.9rem; color: #ccc; line-height: 1.55; white-space: pre-wrap; }
     .thought-time { font-size: 0.72rem; color: #444; margin-top: 8px; }
     .empty { color: #333; font-size: 0.875rem; text-align: center; padding: 48px 0; }
+
+    /* tabs */
+    .tabs {
+      display: flex; gap: 4px; overflow-x: auto; margin-bottom: 20px;
+      border-bottom: 1px solid #1e1e1e; padding-bottom: 0;
+    }
+    .tab-btn {
+      background: none; color: #666; border: none; border-bottom: 2px solid transparent;
+      padding: 10px 14px; font-size: 0.82rem; font-weight: 500; border-radius: 0;
+      white-space: nowrap;
+    }
+    .tab-btn:hover:not(:disabled) { background: none; color: #ccc; }
+    .tab-btn.active { color: #fff; border-bottom-color: #6366f1; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    /* voice */
+    .mic-wrap { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 12px 0 20px; }
+    .mic-btn {
+      width: 84px; height: 84px; border-radius: 50%; background: #6366f1;
+      border: none; display: flex; align-items: center; justify-content: center;
+      font-size: 2rem; cursor: pointer; transition: transform 0.15s;
+    }
+    .mic-btn.listening { animation: pulse 1.4s infinite; background: #ef4444; }
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(239,68,68,0.55); }
+      70% { box-shadow: 0 0 0 18px rgba(239,68,68,0); }
+      100% { box-shadow: 0 0 0 0 rgba(239,68,68,0); }
+    }
+    .mic-label { font-size: 0.8rem; color: #666; }
+
+    /* youtube/pdf preview */
+    .yt-preview { display: flex; gap: 12px; align-items: center; margin-top: 14px; }
+    .yt-preview img { width: 96px; border-radius: 6px; }
+    .yt-preview .title { font-size: 0.88rem; color: #ddd; line-height: 1.4; }
+
+    .dropzone {
+      border: 2px dashed #2a2a2a; border-radius: 10px; padding: 32px 16px;
+      text-align: center; color: #555; font-size: 0.85rem; cursor: pointer;
+      transition: border-color 0.15s, color 0.15s;
+    }
+    .dropzone.drag { border-color: #6366f1; color: #ccc; }
+    .progress { font-size: 0.78rem; color: #6366f1; margin-top: 10px; min-height: 16px; }
+
+    /* auth */
+    #authScreen { max-width: 360px; margin: 72px auto 0; }
+    #authScreen h1 { text-align: center; margin-bottom: 24px; }
+    .auth-toggle { text-align: center; margin-top: 16px; font-size: 0.85rem; color: #666; }
   </style>
 </head>
 <body>
-<div class="container">
+
+<!-- ===================== AUTH SCREEN ===================== -->
+<div id="authScreen" style="display:none;">
+  <h1>🧠 My Open Brain</h1>
+  <div class="card stack">
+    <div class="section-label" id="authModeLabel">Sign In</div>
+    <input type="email" id="authEmail" placeholder="you@email.com" autocomplete="email">
+    <input type="password" id="authPassword" placeholder="Password" autocomplete="current-password">
+    <button id="authSubmitBtn" onclick="submitAuth()">Sign In</button>
+    <div class="save-msg" id="authMsg"></div>
+  </div>
+  <div class="auth-toggle">
+    <span id="authToggleText">Don't have an account?</span>
+    <button class="link" onclick="toggleAuthMode()" id="authToggleBtn">Create one</button>
+  </div>
+</div>
+
+<!-- ===================== MAIN APP ===================== -->
+<div class="container" id="app" style="display:none;">
 
   <header>
-    <h1>🧠 My Open Brain</h1>
-    <div class="status">
-      <div class="dot" id="dot"></div>
-      <span id="statusText">Connecting...</span>
+    <div>
+      <h1>🧠 My Open Brain</h1>
+      <div class="status">
+        <div class="dot" id="dot"></div>
+        <span id="statusText">Connecting...</span>
+      </div>
     </div>
+    <button class="signout" onclick="signOut()">Sign out</button>
   </header>
 
   <div class="banner" id="banner"></div>
 
-  <div class="capture">
-    <textarea id="input" placeholder="Capture anything — ideas, notes, things you learned, questions, plans..." rows="4"></textarea>
-    <div class="row">
-      <button id="saveBtn" onclick="save()" disabled>Save to Brain</button>
-      <span class="hint">or Ctrl+Enter</span>
-      <span class="save-msg" id="saveMsg"></span>
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="recent" onclick="showTab('recent')">Recent</button>
+    <button class="tab-btn" data-tab="voice" onclick="showTab('voice')">🎤 Voice</button>
+    <button class="tab-btn" data-tab="youtube" onclick="showTab('youtube')">📹 YouTube</button>
+    <button class="tab-btn" data-tab="pdf" onclick="showTab('pdf')">📄 PDF</button>
+    <button class="tab-btn" data-tab="url" onclick="showTab('url')">🔗 URL</button>
+    <button class="tab-btn" data-tab="search" onclick="showTab('search')">🔍 Search</button>
+  </div>
+
+  <!-- RECENT (also doubles as the quick text-capture box) -->
+  <div class="tab-panel active" id="tab-recent">
+    <div class="card">
+      <textarea id="input" placeholder="Capture anything — ideas, notes, things you learned, questions, plans..." rows="4"></textarea>
+      <div class="row">
+        <button id="saveBtn" onclick="save()" disabled>Save to Brain</button>
+        <span class="hint">or Ctrl+Enter</span>
+        <span class="save-msg" id="saveMsg"></span>
+      </div>
+    </div>
+    <div class="section-label">Recent Thoughts</div>
+    <div id="list"><div class="empty">Loading...</div></div>
+  </div>
+
+  <!-- VOICE -->
+  <div class="tab-panel" id="tab-voice">
+    <div class="card">
+      <div class="mic-wrap">
+        <button class="mic-btn" id="micBtn" onclick="toggleVoice()">🎙️</button>
+        <div class="mic-label" id="micLabel">Tap to speak</div>
+      </div>
+      <textarea id="voiceText" placeholder="Your transcript will appear here — review and edit before saving." rows="4"></textarea>
+      <div class="row">
+        <button onclick="saveVoice()">Save to Brain</button>
+        <span class="save-msg" id="voiceMsg"></span>
+      </div>
     </div>
   </div>
 
-  <div class="section-label">Recent Thoughts</div>
-  <div id="list"><div class="empty">Loading...</div></div>
+  <!-- YOUTUBE -->
+  <div class="tab-panel" id="tab-youtube">
+    <div class="card stack">
+      <input type="url" id="ytUrl" placeholder="Paste a YouTube video URL">
+      <div class="row">
+        <button class="secondary" onclick="fetchYoutubeInfo()">Get Info</button>
+        <span class="save-msg" id="ytInfoMsg"></span>
+      </div>
+      <div id="ytPreview"></div>
+      <div id="ytTranscriptSection" style="display:none;">
+        <p class="hint" style="margin:10px 0 8px;">
+          YouTube hides transcripts from scripts, so grab it yourself: open the video, click "..." below it →
+          <strong>Show transcript</strong>, select all the text, copy it, and paste it below.
+        </p>
+        <a id="ytTranscriptLink" href="#" target="_blank"><button class="secondary" type="button">Open video to copy transcript</button></a>
+        <textarea id="ytTranscript" placeholder="Paste the transcript here" rows="6" style="margin-top:10px;"></textarea>
+        <div class="row">
+          <button onclick="saveYoutube()">Save to Brain</button>
+          <span class="save-msg" id="ytSaveMsg"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PDF -->
+  <div class="tab-panel" id="tab-pdf">
+    <div class="card stack">
+      <div class="dropzone" id="pdfDrop">Drop a PDF here, or click to choose one</div>
+      <input type="file" id="pdfInput" accept="application/pdf" style="display:none;">
+      <div class="progress" id="pdfProgress"></div>
+      <textarea id="pdfText" placeholder="Extracted text will appear here — review before saving." rows="6"></textarea>
+      <div class="row">
+        <button onclick="savePdf()">Save to Brain</button>
+        <span class="save-msg" id="pdfMsg"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- URL -->
+  <div class="tab-panel" id="tab-url">
+    <div class="card stack">
+      <input type="url" id="articleUrl" placeholder="Paste the article's URL">
+      <p class="hint">Browsers won't let a web page fetch another site's article for you — paste the article's text below.</p>
+      <textarea id="articleText" placeholder="Paste the article text here" rows="6"></textarea>
+      <div class="row">
+        <button onclick="saveUrl()">Save to Brain</button>
+        <span class="save-msg" id="urlMsg"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- SEARCH -->
+  <div class="tab-panel" id="tab-search">
+    <div class="card">
+      <input type="text" id="searchInput" placeholder="Search everything you've captured...">
+      <div class="row">
+        <button onclick="runSearch()">Search</button>
+        <button class="secondary" onclick="clearSearch()">Clear</button>
+      </div>
+    </div>
+    <div id="searchResults"></div>
+  </div>
 
 </div>
+
 <script>
   let db = null
+  let currentUser = null
+  let authMode = 'signin' // or 'signup'
+  let recognition = null
+  let listening = false
 
+  // -------------------- entity decoding --------------------
+  function decodeEntities(text) {
+    if (!text) return text
+    const map = [
+      ['&lt;', '<'], ['&gt;', '>'], ['&quot;', '"'], ["&#39;", "'"], ['&nbsp;', ' '],
+      ['&rsquo;', '\u2019'], ['&lsquo;', '\u2018'], ['&rdquo;', '\u201d'], ['&ldquo;', '\u201c'],
+      ['&mdash;', '\u2014'], ['&ndash;', '\u2013'], ['&hellip;', '\u2026'],
+      ['&aacute;', 'á'], ['&eacute;', 'é'], ['&iacute;', 'í'], ['&oacute;', 'ó'], ['&uacute;', 'ú'],
+      ['&ntilde;', 'ñ'], ['&iexcl;', '¡'], ['&iquest;', '¿'],
+      ['&Aacute;', 'Á'], ['&Eacute;', 'É'], ['&Iacute;', 'Í'], ['&Oacute;', 'Ó'], ['&Uacute;', 'Ú'], ['&Ntilde;', 'Ñ'],
+      ['&amp;', '&'] // must be last
+    ]
+    let out = text
+    for (const [ent, ch] of map) out = out.split(ent).join(ch)
+    return out
+  }
+
+  function esc(s) {
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')
+  }
+  function fmt(iso) {
+    return new Date(iso).toLocaleString('en-US', {
+      month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit'
+    })
+  }
+
+  // -------------------- init / auth --------------------
   function showBanner(html) {
     const b = document.getElementById('banner')
     b.innerHTML = html
@@ -120,24 +326,99 @@
 
   async function init() {
     if (typeof SUPABASE_URL === 'undefined' || SUPABASE_URL.includes('PASTE_YOUR')) {
+      document.getElementById('authScreen').style.display = 'block'
       showBanner('Setup not complete. Open <code>config.js</code> and replace the two placeholder values with your Supabase URL and anon key.')
-      document.getElementById('list').innerHTML = ''
       return
     }
-    try {
-      db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
-      const { error } = await db.from('thoughts').select('id').limit(1)
-      if (error) throw error
+    db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+
+    db.auth.onAuthStateChange((_event, session) => {
+      currentUser = session ? session.user : null
+      render()
+    })
+
+    const { data: { session } } = await db.auth.getSession()
+    currentUser = session ? session.user : null
+    render()
+  }
+
+  function render() {
+    if (currentUser) {
+      document.getElementById('authScreen').style.display = 'none'
+      document.getElementById('app').style.display = 'block'
       document.getElementById('dot').className = 'dot connected'
       document.getElementById('statusText').textContent = 'Connected to your database'
       document.getElementById('saveBtn').disabled = false
-      await load()
-    } catch (e) {
-      showBanner('Could not connect to your database.<br><br>Error: <code>' + e.message + '</code><br><br>Check that your URL and anon key in <code>config.js</code> are correct and that you ran the migration SQL in Supabase.')
-      document.getElementById('list').innerHTML = ''
+      load()
+    } else {
+      document.getElementById('app').style.display = 'none'
+      document.getElementById('authScreen').style.display = 'block'
     }
   }
 
+  function toggleAuthMode() {
+    authMode = authMode === 'signin' ? 'signup' : 'signin'
+    document.getElementById('authModeLabel').textContent = authMode === 'signin' ? 'Sign In' : 'Create Account'
+    document.getElementById('authSubmitBtn').textContent = authMode === 'signin' ? 'Sign In' : 'Create Account'
+    document.getElementById('authToggleText').textContent = authMode === 'signin' ? "Don't have an account?" : 'Already have an account?'
+    document.getElementById('authToggleBtn').textContent = authMode === 'signin' ? 'Create one' : 'Sign in'
+    document.getElementById('authMsg').textContent = ''
+  }
+
+  async function submitAuth() {
+    const email = document.getElementById('authEmail').value.trim()
+    const password = document.getElementById('authPassword').value
+    const msg = document.getElementById('authMsg')
+    msg.className = 'save-msg'
+    msg.textContent = ''
+    if (!email || !password) { msg.textContent = 'Enter an email and password.'; msg.className = 'save-msg err'; return }
+    try {
+      const fn = authMode === 'signin' ? 'signInWithPassword' : 'signUp'
+      const { error } = await db.auth[fn]({ email, password })
+      if (error) throw error
+      msg.textContent = ''
+    } catch (e) {
+      msg.textContent = e.message
+      msg.className = 'save-msg err'
+    }
+  }
+
+  async function signOut() {
+    await db.auth.signOut()
+  }
+
+  // -------------------- tabs --------------------
+  function showTab(name) {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === name))
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + name))
+  }
+
+  // -------------------- save helpers --------------------
+  async function insertThought(content, metadata) {
+    const { data, error } = await db.from('thoughts')
+      .insert({ content, user_id: currentUser.id, metadata: metadata || {} })
+      .select().single()
+    if (error) throw error
+    return data
+  }
+
+  async function insertSource(thoughtId, sourceText, sourceKind) {
+    try {
+      const truncated = sourceText.length > 50000
+      await db.from('thought_sources').insert({
+        thought_id: thoughtId,
+        user_id: currentUser.id,
+        source_text: truncated ? sourceText.slice(0, 50000) : sourceText,
+        source_kind: sourceKind,
+        char_count: sourceText.length,
+        truncated
+      })
+    } catch (e) {
+      console.warn('Could not save source text (thought was still saved):', e.message)
+    }
+  }
+
+  // -------------------- recent / quick capture --------------------
   async function save() {
     const input = document.getElementById('input')
     const text = input.value.trim()
@@ -147,10 +428,8 @@
     btn.disabled = true
     btn.textContent = 'Saving...'
     msg.textContent = ''
-    msg.className = 'save-msg'
     try {
-      const { error } = await db.from('thoughts').insert({ content: text })
-      if (error) throw error
+      await insertThought(text, {})
       input.value = ''
       msg.textContent = '✓ Saved'
       msg.className = 'save-msg ok'
@@ -167,35 +446,256 @@
   async function load() {
     const list = document.getElementById('list')
     try {
-      const { data, error } = await db
-        .from('thoughts').select('*')
+      const { data, error } = await db.from('thoughts').select('*')
         .order('created_at', { ascending: false }).limit(20)
       if (error) throw error
-      if (!data || data.length === 0) {
-        list.innerHTML = '<div class="empty">No thoughts yet. Write something above.</div>'
-        return
-      }
-      list.innerHTML = data.map(t => `
-        <div class="thought">
-          <div class="thought-text">${esc(t.content)}</div>
-          <div class="thought-time">${fmt(t.created_at)}</div>
-        </div>`).join('')
+      renderThoughts(list, data)
     } catch (e) {
       list.innerHTML = '<div class="empty" style="color:#ef4444">Could not load: ' + e.message + '</div>'
     }
   }
 
-  document.getElementById('input').addEventListener('keydown', e => {
-    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') save()
+  function renderThoughts(container, data) {
+    if (!data || data.length === 0) {
+      container.innerHTML = '<div class="empty">No thoughts yet. Write something above.</div>'
+      return
+    }
+    container.innerHTML = data.map(t => `
+      <div class="thought">
+        <div class="thought-text">${esc(t.content)}</div>
+        <div class="thought-time">${fmt(t.created_at)}</div>
+      </div>`).join('')
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const inp = document.getElementById('input')
+    if (inp) inp.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') save()
+    })
   })
 
-  function esc(s) {
-    return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')
+  // -------------------- voice --------------------
+  function setupRecognition() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition
+    if (!SR) return null
+    const r = new SR()
+    r.continuous = true
+    r.interimResults = true
+    r.lang = 'en-US'
+    r.onresult = (e) => {
+      let transcript = ''
+      for (let i = 0; i < e.results.length; i++) transcript += e.results[i][0].transcript
+      document.getElementById('voiceText').value = transcript
+    }
+    r.onend = () => {
+      listening = false
+      document.getElementById('micBtn').classList.remove('listening')
+      document.getElementById('micLabel').textContent = 'Tap to speak'
+    }
+    return r
   }
-  function fmt(iso) {
-    return new Date(iso).toLocaleString('en-US', {
-      month: 'short', day: 'numeric', year: 'numeric',
-      hour: '2-digit', minute: '2-digit'
+
+  function toggleVoice() {
+    if (!recognition) recognition = setupRecognition()
+    if (!recognition) {
+      document.getElementById('micLabel').textContent = 'Voice not supported in this browser — try Chrome or Edge.'
+      return
+    }
+    if (listening) {
+      recognition.stop()
+    } else {
+      recognition.start()
+      listening = true
+      document.getElementById('micBtn').classList.add('listening')
+      document.getElementById('micLabel').textContent = 'Listening... tap to stop'
+    }
+  }
+
+  async function saveVoice() {
+    const text = document.getElementById('voiceText').value.trim()
+    const msg = document.getElementById('voiceMsg')
+    if (!text) { msg.textContent = 'Nothing to save yet.'; msg.className = 'save-msg err'; return }
+    try {
+      await insertThought('🎙️ Voice: ' + text, {})
+      document.getElementById('voiceText').value = ''
+      msg.textContent = '✓ Saved'
+      msg.className = 'save-msg ok'
+      await load()
+    } catch (e) {
+      msg.textContent = '✗ ' + e.message
+      msg.className = 'save-msg err'
+    }
+  }
+
+  // -------------------- youtube --------------------
+  let ytVideoId = null
+  let ytTitle = null
+
+  function extractYoutubeId(url) {
+    const m = url.match(/(?:youtube\.com\/.*[?&]v=|youtu\.be\/|youtube\.com\/embed\/|youtube\.com\/shorts\/)([A-Za-z0-9_-]{11})/)
+    return m ? m[1] : null
+  }
+
+  async function fetchYoutubeInfo() {
+    const url = document.getElementById('ytUrl').value.trim()
+    const msg = document.getElementById('ytInfoMsg')
+    msg.textContent = ''
+    const id = extractYoutubeId(url)
+    if (!id) { msg.textContent = "That doesn't look like a YouTube URL."; msg.className = 'save-msg err'; return }
+    ytVideoId = id
+    try {
+      const res = await fetch('https://www.youtube.com/oembed?url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + id) + '&format=json')
+      if (!res.ok) throw new Error('Could not fetch video info')
+      const info = await res.json()
+      ytTitle = decodeEntities(info.title)
+      document.getElementById('ytPreview').innerHTML = `
+        <div class="yt-preview">
+          <img src="${info.thumbnail_url}" alt="">
+          <div class="title">${esc(ytTitle)}</div>
+        </div>`
+      document.getElementById('ytTranscriptLink').href = 'https://www.youtube.com/watch?v=' + id
+      document.getElementById('ytTranscriptSection').style.display = 'block'
+      msg.textContent = ''
+    } catch (e) {
+      msg.textContent = '✗ ' + e.message
+      msg.className = 'save-msg err'
+    }
+  }
+
+  async function saveYoutube() {
+    const transcript = document.getElementById('ytTranscript').value.trim()
+    const msg = document.getElementById('ytSaveMsg')
+    if (!ytVideoId || !transcript) { msg.textContent = 'Fetch the video info and paste a transcript first.'; msg.className = 'save-msg err'; return }
+    try {
+      const thought = await insertThought('📹 YouTube: ' + (ytTitle || ytVideoId), { video_id: ytVideoId })
+      await insertSource(thought.id, transcript, 'youtube_transcript')
+      document.getElementById('ytTranscript').value = ''
+      document.getElementById('ytUrl').value = ''
+      document.getElementById('ytPreview').innerHTML = ''
+      document.getElementById('ytTranscriptSection').style.display = 'none'
+      ytVideoId = null
+      msg.textContent = '✓ Saved'
+      msg.className = 'save-msg ok'
+      await load()
+    } catch (e) {
+      msg.textContent = '✗ ' + e.message
+      msg.className = 'save-msg err'
+    }
+  }
+
+  // -------------------- pdf --------------------
+  if (window.pdfjsLib) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const drop = document.getElementById('pdfDrop')
+    const input = document.getElementById('pdfInput')
+    if (!drop) return
+    drop.addEventListener('click', () => input.click())
+    drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('drag') })
+    drop.addEventListener('dragleave', () => drop.classList.remove('drag'))
+    drop.addEventListener('drop', e => {
+      e.preventDefault()
+      drop.classList.remove('drag')
+      if (e.dataTransfer.files[0]) handlePdf(e.dataTransfer.files[0])
+    })
+    input.addEventListener('change', () => { if (input.files[0]) handlePdf(input.files[0]) })
+  })
+
+  let pdfFileName = ''
+
+  async function handlePdf(file) {
+    pdfFileName = file.name
+    const progress = document.getElementById('pdfProgress')
+    const textarea = document.getElementById('pdfText')
+    textarea.value = ''
+    progress.textContent = 'Reading file...'
+    try {
+      const buf = await file.arrayBuffer()
+      const pdf = await pdfjsLib.getDocument({ data: buf }).promise
+      let fullText = ''
+      for (let i = 1; i <= pdf.numPages; i++) {
+        progress.textContent = `Extracting page ${i} of ${pdf.numPages}...`
+        const page = await pdf.getPage(i)
+        const content = await page.getTextContent()
+        fullText += content.items.map(it => it.str).join(' ') + '\n\n'
+      }
+      textarea.value = decodeEntities(fullText.trim())
+      progress.textContent = `Done — ${pdf.numPages} page(s) extracted.`
+    } catch (e) {
+      progress.textContent = '✗ Could not read PDF: ' + e.message
+    }
+  }
+
+  async function savePdf() {
+    const text = document.getElementById('pdfText').value.trim()
+    const msg = document.getElementById('pdfMsg')
+    if (!text) { msg.textContent = 'Drop a PDF and let it extract first.'; msg.className = 'save-msg err'; return }
+    try {
+      await insertThought('📄 PDF: ' + (pdfFileName || 'document') + '\n\n' + text, {})
+      document.getElementById('pdfText').value = ''
+      document.getElementById('pdfProgress').textContent = ''
+      msg.textContent = '✓ Saved'
+      msg.className = 'save-msg ok'
+      await load()
+    } catch (e) {
+      msg.textContent = '✗ ' + e.message
+      msg.className = 'save-msg err'
+    }
+  }
+
+  // -------------------- url --------------------
+  async function saveUrl() {
+    const url = document.getElementById('articleUrl').value.trim()
+    const text = decodeEntities(document.getElementById('articleText').value.trim())
+    const msg = document.getElementById('urlMsg')
+    if (!url || !text) { msg.textContent = 'Add both the URL and the pasted article text.'; msg.className = 'save-msg err'; return }
+    try {
+      const thought = await insertThought('🔗 URL: ' + url, { url })
+      await insertSource(thought.id, text, 'web')
+      document.getElementById('articleUrl').value = ''
+      document.getElementById('articleText').value = ''
+      msg.textContent = '✓ Saved'
+      msg.className = 'save-msg ok'
+      await load()
+    } catch (e) {
+      msg.textContent = '✗ ' + e.message
+      msg.className = 'save-msg err'
+    }
+  }
+
+  // -------------------- search --------------------
+  async function runSearch() {
+    const q = document.getElementById('searchInput').value.trim()
+    const results = document.getElementById('searchResults')
+    if (!q) { results.innerHTML = ''; return }
+    results.innerHTML = '<div class="empty">Searching...</div>'
+    try {
+      const { data, error } = await db.from('thoughts').select('*')
+        .ilike('content', '%' + q + '%')
+        .order('created_at', { ascending: false }).limit(50)
+      if (error) throw error
+      renderThoughts(results, data)
+    } catch (e) {
+      results.innerHTML = '<div class="empty" style="color:#ef4444">Search failed: ' + e.message + '</div>'
+    }
+  }
+
+  function clearSearch() {
+    document.getElementById('searchInput').value = ''
+    document.getElementById('searchResults').innerHTML = ''
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const s = document.getElementById('searchInput')
+    if (s) s.addEventListener('keydown', e => { if (e.key === 'Enter') runSearch() })
+  })
+
+  // -------------------- PWA service worker --------------------
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('sw.js').catch(() => {})
     })
   }
 
