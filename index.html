@@ -222,22 +222,10 @@
     <div class="card stack">
       <input type="url" id="ytUrl" placeholder="Paste a YouTube video URL">
       <div class="row">
-        <button class="secondary" onclick="fetchYoutubeInfo()">Get Info</button>
-        <span class="save-msg" id="ytInfoMsg"></span>
+        <button onclick="captureYoutube()" id="ytCaptureBtn">Capture Automatically</button>
+        <span class="save-msg" id="ytSaveMsg"></span>
       </div>
-      <div id="ytPreview"></div>
-      <div id="ytTranscriptSection" style="display:none;">
-        <p class="hint" style="margin:10px 0 8px;">
-          YouTube hides transcripts from scripts, so grab it yourself: open the video, click "..." below it →
-          <strong>Show transcript</strong>, select all the text, copy it, and paste it below.
-        </p>
-        <a id="ytTranscriptLink" href="#" target="_blank"><button class="secondary" type="button">Open video to copy transcript</button></a>
-        <textarea id="ytTranscript" placeholder="Paste the transcript here" rows="6" style="margin-top:10px;"></textarea>
-        <div class="row">
-          <button onclick="saveYoutube()">Save to Brain</button>
-          <span class="save-msg" id="ytSaveMsg"></span>
-        </div>
-      </div>
+      <p class="hint">Fetches the transcript (or the description if there's no transcript) and saves it — no copy/paste needed.</p>
     </div>
   </div>
 
@@ -258,13 +246,12 @@
   <!-- URL -->
   <div class="tab-panel" id="tab-url">
     <div class="card stack">
-      <input type="url" id="articleUrl" placeholder="Paste the article's URL">
-      <p class="hint">Browsers won't let a web page fetch another site's article for you — paste the article's text below.</p>
-      <textarea id="articleText" placeholder="Paste the article text here" rows="6"></textarea>
+      <input type="url" id="articleUrl" placeholder="Paste an article or web page URL">
       <div class="row">
-        <button onclick="saveUrl()">Save to Brain</button>
+        <button onclick="captureUrl()" id="urlCaptureBtn">Capture Automatically</button>
         <span class="save-msg" id="urlMsg"></span>
       </div>
+      <p class="hint">Fetches the page and extracts the readable text — no copy/paste needed.</p>
     </div>
   </div>
 
@@ -527,59 +514,42 @@
     }
   }
 
-  // -------------------- youtube --------------------
-  let ytVideoId = null
-  let ytTitle = null
-
-  function extractYoutubeId(url) {
-    const m = url.match(/(?:youtube\.com\/.*[?&]v=|youtu\.be\/|youtube\.com\/embed\/|youtube\.com\/shorts\/)([A-Za-z0-9_-]{11})/)
-    return m ? m[1] : null
+  // -------------------- youtube (automatic, via capture-youtube edge function) --------------------
+  async function getAccessToken() {
+    const { data: { session } } = await db.auth.getSession()
+    if (!session) throw new Error('Not signed in')
+    return session.access_token
   }
 
-  async function fetchYoutubeInfo() {
+  async function captureYoutube() {
     const url = document.getElementById('ytUrl').value.trim()
-    const msg = document.getElementById('ytInfoMsg')
-    msg.textContent = ''
-    const id = extractYoutubeId(url)
-    if (!id) { msg.textContent = "That doesn't look like a YouTube URL."; msg.className = 'save-msg err'; return }
-    ytVideoId = id
-    try {
-      const res = await fetch('https://www.youtube.com/oembed?url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + id) + '&format=json')
-      if (!res.ok) throw new Error('Could not fetch video info')
-      const info = await res.json()
-      ytTitle = decodeEntities(info.title)
-      document.getElementById('ytPreview').innerHTML = `
-        <div class="yt-preview">
-          <img src="${info.thumbnail_url}" alt="">
-          <div class="title">${esc(ytTitle)}</div>
-        </div>`
-      document.getElementById('ytTranscriptLink').href = 'https://www.youtube.com/watch?v=' + id
-      document.getElementById('ytTranscriptSection').style.display = 'block'
-      msg.textContent = ''
-    } catch (e) {
-      msg.textContent = '✗ ' + e.message
-      msg.className = 'save-msg err'
-    }
-  }
-
-  async function saveYoutube() {
-    const transcript = document.getElementById('ytTranscript').value.trim()
     const msg = document.getElementById('ytSaveMsg')
-    if (!ytVideoId || !transcript) { msg.textContent = 'Fetch the video info and paste a transcript first.'; msg.className = 'save-msg err'; return }
+    const btn = document.getElementById('ytCaptureBtn')
+    if (!url) { msg.textContent = 'Paste a YouTube link first.'; msg.className = 'save-msg err'; return }
+    btn.disabled = true
+    btn.textContent = 'Capturing...'
+    msg.textContent = ''
     try {
-      const thought = await insertThought('📹 YouTube: ' + (ytTitle || ytVideoId), { video_id: ytVideoId })
-      await insertSource(thought.id, transcript, 'youtube_transcript')
-      document.getElementById('ytTranscript').value = ''
+      const token = await getAccessToken()
+      const res = await fetch(`${SUPABASE_URL}/functions/v1/capture-youtube`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+      })
+      const result = await res.json()
+      if (!res.ok) throw new Error(result.error || 'Capture failed')
       document.getElementById('ytUrl').value = ''
-      document.getElementById('ytPreview').innerHTML = ''
-      document.getElementById('ytTranscriptSection').style.display = 'none'
-      ytVideoId = null
-      msg.textContent = '✓ Saved'
+      msg.textContent = result.has_transcript
+        ? `✓ Saved — full transcript captured (${result.fetched_via})`
+        : '✓ Saved — no transcript available, used the video description instead'
       msg.className = 'save-msg ok'
       await load()
     } catch (e) {
       msg.textContent = '✗ ' + e.message
       msg.className = 'save-msg err'
+    } finally {
+      btn.disabled = false
+      btn.textContent = 'Capture Automatically'
     }
   }
 
@@ -645,23 +615,34 @@
     }
   }
 
-  // -------------------- url --------------------
-  async function saveUrl() {
+  // -------------------- url (automatic, via capture-url edge function) --------------------
+  async function captureUrl() {
     const url = document.getElementById('articleUrl').value.trim()
-    const text = decodeEntities(document.getElementById('articleText').value.trim())
     const msg = document.getElementById('urlMsg')
-    if (!url || !text) { msg.textContent = 'Add both the URL and the pasted article text.'; msg.className = 'save-msg err'; return }
+    const btn = document.getElementById('urlCaptureBtn')
+    if (!url) { msg.textContent = 'Paste a link first.'; msg.className = 'save-msg err'; return }
+    btn.disabled = true
+    btn.textContent = 'Capturing...'
+    msg.textContent = ''
     try {
-      const thought = await insertThought('🔗 URL: ' + url, { url })
-      await insertSource(thought.id, text, 'web')
+      const token = await getAccessToken()
+      const res = await fetch(`${SUPABASE_URL}/functions/v1/capture-url`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+      })
+      const result = await res.json()
+      if (!res.ok) throw new Error(result.error || 'Capture failed')
       document.getElementById('articleUrl').value = ''
-      document.getElementById('articleText').value = ''
-      msg.textContent = '✓ Saved'
+      msg.textContent = `✓ Saved — "${result.title || result.hostname}"`
       msg.className = 'save-msg ok'
       await load()
     } catch (e) {
       msg.textContent = '✗ ' + e.message
       msg.className = 'save-msg err'
+    } finally {
+      btn.disabled = false
+      btn.textContent = 'Capture Automatically'
     }
   }
 
