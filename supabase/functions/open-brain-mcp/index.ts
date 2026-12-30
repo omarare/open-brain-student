@@ -60,7 +60,18 @@ const TOOLS = [
       required: ['content'],
     },
   },
-]
+
+  {
+    name: 'get_related_thoughts',
+    description: "Find thoughts linked by meaning to a given thought (the thought graph). Use the 'id' field from a thought returned by search_thoughts, list_recent, or add_thought.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        thought_id: { type: 'string', description: 'The id of the thought to find links for' },
+      },
+      required: ['thought_id'],
+    },
+  },]
 
 function rpcResult(id: unknown, result: unknown) {
   return { jsonrpc: '2.0', id, result }
@@ -76,9 +87,35 @@ function textResult(text: string) {
 }
 
 async function searchThoughts(query: string) {
-  const url = `${SUPABASE_URL}/rest/v1/thoughts?user_id=eq.${OWNER_USER_ID}&content=ilike.*${encodeURIComponent(query)}*&order=created_at.desc&limit=10&select=id,content,created_at`
-  const res = await fetch(url, {
-    headers: { apikey: SERVICE_ROLE_KEY, Authorization: `Bearer ${SERVICE_ROLE_KEY}` },
+  // Turn the search text into an embedding, the same way we do for new thoughts
+  const embResponse = await fetch(`${SUPABASE_URL}/functions/v1/generate-embedding`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${SERVICE_ROLE_KEY}`,
+    },
+    body: JSON.stringify({ text: query }),
+  })
+  const { embedding } = await embResponse.json()
+
+  if (!embedding) {
+    throw new Error('Could not generate an embedding for the search query')
+  }
+
+  // Ask the database for the closest thoughts by meaning, not by exact words
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/search_thoughts`, {
+    method: 'POST',
+    headers: {
+      apikey: SERVICE_ROLE_KEY,
+      Authorization: `Bearer ${SERVICE_ROLE_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      query_embedding: embedding,
+      match_user_id: OWNER_USER_ID,
+      match_threshold: 0.3,
+      match_count: 10,
+    }),
   })
   if (!res.ok) throw new Error(await res.text())
   return res.json()
@@ -94,19 +131,45 @@ async function listRecent(limit: number) {
 }
 
 async function addThought(content: string) {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/thoughts`, {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/thoughts?on_conflict=dedup_key,user_id`, {
     method: 'POST',
     headers: {
       apikey: SERVICE_ROLE_KEY,
       Authorization: `Bearer ${SERVICE_ROLE_KEY}`,
       'Content-Type': 'application/json',
-      Prefer: 'return=representation',
+      Prefer: 'resolution=merge-duplicates,return=representation',
     },
     body: JSON.stringify({ content, user_id: OWNER_USER_ID }),
   })
   if (!res.ok) throw new Error(await res.text())
   const [row] = await res.json()
   return row
+}
+
+async function getRelatedThoughts(thoughtId: string) {
+  const url = `${SUPABASE_URL}/rest/v1/thought_links?or=(thought_id_a.eq.${thoughtId},thought_id_b.eq.${thoughtId})&user_id=eq.${OWNER_USER_ID}&order=similarity.desc&select=thought_id_a,thought_id_b,similarity`
+  const res = await fetch(url, {
+    headers: { apikey: SERVICE_ROLE_KEY, Authorization: `Bearer ${SERVICE_ROLE_KEY}` },
+  })
+  if (!res.ok) throw new Error(await res.text())
+  const links = await res.json()
+
+  if (links.length === 0) return []
+
+  // Each link row stores two thought IDs - figure out which one is "the other thought"
+  const otherIds = links.map((l: any) => (l.thought_id_a === thoughtId ? l.thought_id_b : l.thought_id_a))
+  const idsParam = otherIds.map((id: string) => `"${id}"`).join(',')
+
+  const thoughtsRes = await fetch(`${SUPABASE_URL}/rest/v1/thoughts?id=in.(${idsParam})&select=id,content`, {
+    headers: { apikey: SERVICE_ROLE_KEY, Authorization: `Bearer ${SERVICE_ROLE_KEY}` },
+  })
+  const thoughts = await thoughtsRes.json()
+
+  return links.map((l: any) => {
+    const otherId = l.thought_id_a === thoughtId ? l.thought_id_b : l.thought_id_a
+    const match = thoughts.find((t: any) => t.id === otherId)
+    return { id: otherId, content: match?.content ?? null, similarity: l.similarity }
+  })
 }
 
 Deno.serve(async (req: Request) => {
@@ -160,6 +223,9 @@ Deno.serve(async (req: Request) => {
       if (toolName === 'add_thought') {
         const row = await addThought(args.content ?? '')
         return json(rpcResult(id, textResult(JSON.stringify(row, null, 2))))
+      }      if (toolName === 'get_related_thoughts') {
+        const rows = await getRelatedThoughts(args.thought_id ?? '')
+        return json(rpcResult(id, textResult(JSON.stringify(rows, null, 2))))
       }
       return json(rpcError(id, -32601, `Unknown tool: ${toolName}`))
     }

@@ -79,13 +79,13 @@ async function callLLM(prompt: string): Promise<string> {
 }
 
 async function saveDigest(content: string) {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/thoughts`, {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/thoughts?on_conflict=dedup_key,user_id`, {
     method: 'POST',
     headers: {
       apikey: SUPABASE_SERVICE_ROLE_KEY,
       Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
       'Content-Type': 'application/json',
-      Prefer: 'return=representation',
+      Prefer: 'resolution=merge-duplicates,return=representation',
     },
     body: JSON.stringify({
       content: `📊 Weekly Digest\n\n${content}`,

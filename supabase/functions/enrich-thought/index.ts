@@ -106,6 +106,78 @@ Deno.serve(async (req: Request) => {
     }
 
     await updateThought(record.id, enrichment)
+          // Generate embedding
+      // NOTE the Authorization header — it is not optional. One edge function
+      // calling another must prove who it is, or Supabase rejects the call
+      // with a 401 before generate-embedding runs. The symptom is that
+      // embeddings silently never appear and the generate-embedding logs are
+      // empty, because it never ran.
+      const embResponse = await fetch(
+        `${SUPABASE_URL}/functions/v1/generate-embedding`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+          },
+          body: JSON.stringify({ text: content }),
+        }
+      )
+      const { embedding } = await embResponse.json()
+
+      // Save embedding if we got one
+      if (embedding) {
+        await fetch(`${SUPABASE_URL}/rest/v1/thoughts?id=eq.${record.id}`, {
+          method: 'PATCH',
+          headers: {
+            apikey: SUPABASE_SERVICE_ROLE_KEY,
+            Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+            'Content-Type': 'application/json',
+            Prefer: 'return=minimal',
+          },
+          body: JSON.stringify({ embedding }),
+        })
+      }
+
+    // Find and link similar past thoughts, so your brain builds its own web of connections
+    const linksRes = await fetch(`${SUPABASE_URL}/rest/v1/rpc/find_links_for_thought`, {
+      method: 'POST',
+      headers: {
+        apikey: SUPABASE_SERVICE_ROLE_KEY,
+        Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        p_thought_id: record.id,
+        p_user_id: userId,
+      }),
+    })
+
+    if (linksRes.ok) {
+      const matches = await linksRes.json()
+      for (const match of matches) {
+        // Always store the pair with the smaller ID first, so we never
+        // accidentally save the same link twice in reverse order
+        const a = record.id < match.linked_id ? record.id : match.linked_id
+        const b = record.id < match.linked_id ? match.linked_id : record.id
+
+        await fetch(`${SUPABASE_URL}/rest/v1/thought_links?on_conflict=user_id,thought_id_a,thought_id_b`, {
+          method: 'POST',
+          headers: {
+            apikey: SUPABASE_SERVICE_ROLE_KEY,
+            Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+            'Content-Type': 'application/json',
+            Prefer: 'resolution=merge-duplicates,return=minimal',
+          },
+          body: JSON.stringify({
+            user_id: userId,
+            thought_id_a: a,
+            thought_id_b: b,
+            similarity: match.similarity,
+          }),
+        })
+      }
+    }
 
     return ok({ enriched: true, id: record.id })
   } catch (err) {

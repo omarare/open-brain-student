@@ -383,7 +383,7 @@
   // -------------------- save helpers --------------------
   async function insertThought(content, metadata) {
     const { data, error } = await db.from('thoughts')
-      .insert({ content, user_id: currentUser.id, metadata: metadata || {} })
+      .upsert({ content, user_id: currentUser.id, metadata: metadata || {} }, { onConflict: 'dedup_key,user_id', ignoreDuplicates: false })
       .select().single()
     if (error) throw error
     return data

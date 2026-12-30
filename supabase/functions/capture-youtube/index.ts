@@ -183,13 +183,13 @@ Deno.serve(async (req: Request) => {
     const preview = text.slice(0, 4000)
     const contentPrefix = hasTranscript ? '📹 YouTube' : '📹 YouTube (no transcript — using description)'
 
-    const insertRes = await fetch(`${SUPABASE_URL}/rest/v1/thoughts`, {
+    const insertRes = await fetch(`${SUPABASE_URL}/rest/v1/thoughts?on_conflict=dedup_key,user_id`, {
       method: 'POST',
       headers: {
         apikey: SERVICE_ROLE_KEY,
         Authorization: `Bearer ${SERVICE_ROLE_KEY}`,
         'Content-Type': 'application/json',
-        Prefer: 'return=representation',
+        Prefer: 'resolution=merge-duplicates,return=representation',
       },
       body: JSON.stringify({
         content: `${contentPrefix}: ${title}\n\n${preview}`,

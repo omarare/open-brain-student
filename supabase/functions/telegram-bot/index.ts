@@ -17,13 +17,13 @@ async function sendTelegramMessage(chatId: number, text: string) {
 }
 
 async function saveThought(text: string) {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/thoughts`, {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/thoughts?on_conflict=dedup_key,user_id`, {
     method: 'POST',
     headers: {
       apikey: SERVICE_ROLE_KEY,
       Authorization: `Bearer ${SERVICE_ROLE_KEY}`,
       'Content-Type': 'application/json',
-      Prefer: 'return=representation',
+      Prefer: 'resolution=merge-duplicates,return=representation',
     },
     body: JSON.stringify({ content: text, user_id: OWNER_USER_ID }),
   })
